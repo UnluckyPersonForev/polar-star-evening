@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head><meta name="robots" content="noindex,nofollow">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
@@ -590,6 +590,61 @@ document.addEventListener('visibilitychange', () => { tick(); awake(); });
 function tick() { if (advance()) { save(); render(); } else paint(); }
 [TRAY.look, TRAY.key].forEach(src => { new Image().src = src; });      /* decoded ahead: the tray must appear the moment its 45 seconds start */
 scale(); advance(); render(); probe(); awake(); setInterval(tick, 200);
+/* ---------- the touch bar: everything the keyboard does, for a tablet. Put into the public copy of the screen by touch_screen.py ---------- */
+{
+  const H = 76, css = document.createElement('style');
+  css.textContent = `#tb{position:fixed;left:0;right:0;bottom:0;height:${H}px;display:flex;gap:6px;padding:6px;background:#0b1f18;border-top:2px solid #2f6552;z-index:50}
+#tb button,#tl button{font:700 17px/1.1 "Segoe UI",Roboto,Arial,sans-serif;color:#f4ecd8;background:#1b4638;border:2px solid #2f6552;border-radius:10px;touch-action:manipulation;cursor:pointer}
+#tb button{flex:1 1 0;min-width:0;padding:2px 4px}#tb .go{flex-grow:1.5;background:#245c49}#tb .main{flex-grow:2.2;background:#d9a441;color:#1c1408;border-color:#d9a441}
+#tb button:disabled{opacity:.3}#tb button:active,#tl button:active{filter:brightness(1.35)}
+#tb.min{left:auto;width:64px;height:52px;border:0;background:none;padding:0 6px 6px 0}#tb.min button:not(.hide){display:none}#tb.min .hide{opacity:.65}
+#tl{position:fixed;inset:0;z-index:60;background:#07150ff5;overflow:auto;padding:14px 14px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;align-content:start}
+#tl[hidden]{display:none}#tl h3{grid-column:1/-1;margin:10px 0 0;color:#d9a441;font:700 20px "Segoe UI",Roboto,Arial,sans-serif}#tl button{text-align:left;padding:12px;min-height:54px}#tl .cur{background:#d9a441;color:#1c1408}#tl .x{grid-column:1/-1;text-align:center;background:#7a2f26}
+.foot button{display:none!important}`;
+  document.head.append(css);
+  const bar = document.createElement('div'), list = document.createElement('div');
+  bar.id = 'tb'; list.id = 'tl'; list.hidden = true; document.body.append(bar, list);
+  const isFilm = () => step().view === 'film' && st(step()).k === 1 && reel.frame;
+  const frameKey = code => reel.frame.contentWindow.dispatchEvent(new KeyboardEvent('keydown', {code}));
+  const shut = f => () => { if (veil) answer(false); f(); };
+  const B = {};
+  const add = (id, text, f, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.onclick = () => { audio(); f(); b.blur(); draw(); }; B[id] = b; bar.append(b); };
+  add('prev', '◀ Назад', shut(() => go(-1)), 'go');
+  add('less', '−30 с', shut(() => isFilm() ? frameKey('ArrowLeft') : adjust(-30000)));
+  add('act', '', shut(act), 'main');
+  add('more', '+30 с', shut(() => isFilm() ? frameKey('ArrowRight') : adjust(30000)));
+  add('next', 'Дальше ▶', shut(() => go(1)), 'go');
+  add('again', '↻ Заново', shut(again));
+  add('gong', 'Сигнал', () => ring('gong'));
+  add('list', '☰ Шаги', shut(() => { fill(); list.hidden = false; const c = list.querySelector('.cur'); if (c) c.scrollIntoView({block: 'center'}); }));
+  add('full', '⛶ Экран', fullscreen);
+  add('hide', '▼', () => { bar.classList.toggle('min'); scale(); }, 'hide');
+  function fill() {
+    list.textContent = '';
+    const put = (tag, text, cls, f) => { const e = document.createElement(tag); e.textContent = text; e.className = cls; if (f) e.onclick = () => { audio(); list.hidden = true; f(); draw(); }; list.append(e); };
+    const plain = s => { const d = document.createElement('div'); d.innerHTML = name(s) || s.title || ''; return d.textContent; };
+    put('button', 'Закрыть список', 'x', () => {});
+    let part = '';
+    STEPS.forEach((s, n) => { if (s.part !== part) put('h3', part = s.part, ''); put('button', `${n + 1}. ${plain(s)}`, n === S.i ? 'cur' : '', () => { if (n !== S.i) go(n - S.i); }); });
+    put('h3', 'Сброс', ''); put('button', 'Начать вечер с первого шага', 'x', () => { veil = 'reset'; render(); });
+  }
+  function draw() {
+    const s = step(), x = st(s), tip = (hint(s, x) || '').replace('Пробел: ', ''), f = isFilm(), clock = running(x) || paused(x), set = (b, t) => { if (b.textContent !== t) b.textContent = t; };
+    set(B.act, tip ? (tip === 'пауза' ? '❚❚ ' : '▶ ') + tip : '—'); B.act.disabled = !tip;
+    set(B.less, f ? '⏪ Кадр' : '−30 с'); set(B.more, f ? 'Кадр ⏩' : '+30 с');
+    B.less.disabled = B.more.disabled = !f && !clock;
+    B.prev.disabled = !S.i; B.next.disabled = S.i === STEPS.length - 1;
+    set(B.hide, bar.classList.contains('min') ? '▲' : '▼');
+  }
+  /* the picture keeps clear of the bar */
+  scale = function () {
+    const h = innerHeight - (bar.classList.contains('min') ? 0 : H), k = Math.min(innerWidth / 1920, h / 1080);
+    stage.style.transform = filmbox.style.transform = `translate(${(innerWidth - 1920 * k) / 2}px, ${(h - 1080 * k) / 2}px) scale(${k})`;
+  };
+  addEventListener('resize', () => scale());
+  scale(); draw(); setInterval(draw, 200);
+}
+
 </script>
 </body>
 </html>
